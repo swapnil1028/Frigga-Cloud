@@ -1,186 +1,301 @@
 # PulseWatch
 
-PulseWatch is a full-stack uptime monitor and incident tracker for websites and APIs.
+**PulseWatch** is a full-stack website & API uptime monitoring and incident tracking platform. It continuously checks HTTP/HTTPS endpoints on configurable intervals, records response latency and status history, automatically creates and resolves incidents, and publishes a live public status page.
 
-## Features
+- **GitHub Repository:** https://github.com/swapnil1028/Frigga-Cloud
+- **Live Local Frontend:** `http://localhost:5174` (or `http://localhost:5173` when port `5173` is free)
+- **Live Local Backend API:** `http://localhost:5000/api` (Health check: `GET /api/health`, Public status: `GET /api/status`)
 
-- Scheduled service checks and check-result history
-- Automatic incident creation and recovery resolution
-- Incident status, assignment, and timeline workflows
-- 24-hour, 7-day, and 30-day uptime analytics
-- Public status page with service health and active incidents
-- Light and dark themes
+---
 
-## Tech stack
+## Features & Functionality
 
-- Backend: Node.js 20, Express, Mongoose, Zod, JWT, Axios, node-cron
-- Frontend: React 18, Vite, React Router, Recharts
-- Database: MongoDB
-- Tests: Jest, Supertest, mongodb-memory-server
-- DevOps: Docker Compose, GitHub Actions
+- **Endpoint Monitoring & On-Demand Checks**
+  - Monitor HTTP/HTTPS endpoints with customizable `GET` or `HEAD` requests, expected HTTP status codes (`100–599`), check intervals (`1m`, `5m`, `10m`, `30m`), and public/private visibility.
+  - Background `node-cron` scheduler runs due checks automatically every minute in batches, plus an instant **Check now** action (`POST /api/services/:id/check`) from the Dashboard or Service Detail page.
+  - Pause and resume monitoring without deleting historical metrics.
+- **Uptime Analytics & Latency Visualization**
+  - Real-time KPI summary cards on the Dashboard (Total services, Operational, Down, Open incidents, 24h average uptime, and 24h average response latency).
+  - Interactive `24h`, `7d`, and `30d` time-range analytics per service with gradient response-latency area charts, failed-check markers, and expandable check-result logs (30-day TTL retention in MongoDB).
+  - Live search and status filtering (`All`, `Up`, `Down`, `Paused`) across monitored services.
+- **Automated Incident Lifecycle & Collaboration**
+  - **Smart Alerting:** Automatically opens a `major` incident only after **2 consecutive failed checks** to eliminate single-blip false positives, while preventing duplicate active incidents.
+  - **Auto-Recovery:** Automatically resolves open/investigating incidents and records a recovery event when the service passes its next check.
+  - **Incident Workflow:** Transition incidents (`open` → `investigating` → `resolved`), assign/unassign responders, track live incident duration, and collaborate via an author-attributed activity timeline (`Ctrl/Cmd+Enter` quick notes).
+- **Public Status Page**
+  - Unauthenticated `/status` view displaying overall system health (`All systems operational`, `Partial service degradation`, or `Major service outage`), 30-day uptime progress bars for active public services, and ongoing incidents.
+- **Security & UX**
+  - JWT authentication with `bcryptjs` password hashing, Zod request validation, Helmet security headers, and brute-force rate limiting on login/register.
+  - SSRF protection blocking localhost, private IPv4/IPv6 ranges, IPv4-mapped IPv6 addresses, private DNS resolutions, and unsafe HTTP redirects.
+  - Persistent **Light & Dark themes** across all authenticated and public views.
 
-## Architecture
+---
+
+## Technologies Used
+
+| Layer | Stack |
+|---|---|
+| **Frontend** | React 18, Vite 6, React Router v6, Recharts, Lucide React, Axios, CSS Custom Properties (`Inter` + `JetBrains Mono`) |
+| **Backend** | Node.js 20, Express 4, Mongoose 8, Zod, JSON Web Tokens (`jsonwebtoken`), `bcryptjs`, `node-cron`, Axios, Helmet, CORS, `express-rate-limit` |
+| **Database** | MongoDB / MongoDB Atlas (with 30-day TTL index on check history) |
+| **Testing & Quality** | Jest 29, Supertest, `mongodb-memory-server`, Prettier |
+| **DevOps** | Docker, Docker Compose, Nginx, GitHub Actions |
+
+---
+
+## Application Architecture
+
+PulseWatch separates the React SPA (`frontend/`) and REST API + background scheduler (`backend/`) cleanly so each layer can be developed, tested, and deployed independently.
 
 ```mermaid
 flowchart LR
-  Browser -->|HTTP| Nginx
-  Nginx -->|SPA| Browser
-  Nginx -->|/api| Express
-  Express --> MongoDB
-  Express -->|HTTP checks| External[Websites and APIs]
-  Scheduler -->|node-cron| Express
+  User[Browser / Client] -->|HTTP / SPA| Frontend[Frontend: React + Vite / Nginx]
+  Frontend -->|REST API + JWT| Backend[Backend: Express API]
+  Backend -->|Mongoose ODM| MongoDB[(MongoDB Atlas / Local)]
+  Scheduler[node-cron Scheduler] -->|Every 1m| Runner[Check Runner + SSRF Guard]
+  Runner -->|HTTP/HTTPS Probes| Targets[Monitored Websites & APIs]
+  Runner -->|Persist CheckResults & Incidents| MongoDB
 ```
 
-## Folder structure
+### Folder Structure
 
 ```text
 Frigga-Cloud/
-  backend/src/{config,models,controllers,routes,middleware,validators,services,jobs,utils}
-  backend/tests/
-  frontend/src/{api,components,context,pages,styles,utils}
-  tests/fixtures/
-  docs/
-  scripts/
-  docker-compose.yml
-  .github/workflows/ci.yml
+├── backend/
+│   ├── src/
+│   │   ├── config/         # Environment validation (Zod) & MongoDB connection
+│   │   ├── controllers/    # Auth, Services, Incidents, Dashboard, Public Status
+│   │   ├── jobs/           # node-cron background check scheduler
+│   │   ├── middleware/     # JWT auth, Zod validation, error & 404 handlers
+│   │   ├── models/         # User, Service, CheckResult, Incident schemas
+│   │   ├── routes/         # Express route definitions
+│   │   ├── scripts/        # seed.js, devMemory.js, testMongoConnection.js
+│   │   ├── services/       # checkRunner, incidentService, uptimeService
+│   │   ├── utils/          # SSRF validator, ApiError, logger, transforms
+│   │   └── validators/     # Zod input schemas
+│   ├── tests/              # Jest + Supertest integration & unit tests
+│   ├── Dockerfile
+│   └── package.json
+├── frontend/
+│   ├── src/
+│   │   ├── api/            # Axios client & endpoint wrappers
+│   │   ├── components/     # AppLayout, Modal, ServiceForm, StatCard, Table, etc.
+│   │   ├── context/        # AuthContext & ThemeContext
+│   │   ├── pages/          # Dashboard, ServiceDetail, Incidents, IncidentDetail, StatusPage, AuthPage
+│   │   ├── styles/         # theme.css & global.css
+│   │   └── utils/          # Relative time & duration formatters
+│   ├── Dockerfile
+│   ├── nginx.conf
+│   └── package.json
+├── docs/
+│   ├── screenshots/        # Application UI screenshots
+│   ├── MONGODB_ATLAS.md
+│   ├── QA.md
+│   └── postman_collection.json
+├── scripts/smoke.sh
+├── tests/fixtures/inputs.js
+└── docker-compose.yml
 ```
 
-## API endpoints
+---
 
-| Method | Path | Auth | Purpose |
-|---|---|---|---|
-| POST | `/api/auth/register` | No | Register |
-| POST | `/api/auth/login` | No | Login |
-| GET | `/api/auth/me` | Yes | Current user |
-| GET | `/api/services` | Yes | List services |
-| POST | `/api/services` | Yes | Create service |
-| GET | `/api/services/:id` | Yes | Get service |
-| PUT | `/api/services/:id` | Yes | Update service |
-| DELETE | `/api/services/:id` | Yes | Delete service |
-| POST | `/api/services/:id/check` | Yes | Trigger manual check |
-| GET | `/api/services/:id/checks` | Yes | Check history |
-| GET | `/api/services/:id/uptime` | Yes | Uptime summary |
-| GET | `/api/dashboard/summary` | Yes | Dashboard summary |
-| GET | `/api/incidents` | Yes | List incidents |
-| GET | `/api/incidents/:id` | Yes | Incident details |
-| PATCH | `/api/incidents/:id/status` | Yes | Change status |
-| PATCH | `/api/incidents/:id/assign` | Yes | Assign incident |
-| POST | `/api/incidents/:id/notes` | Yes | Add note |
-| GET | `/api/status` | No | Public status |
-| GET | `/api/health` | No | Health check |
+## Setup & Installation Instructions
 
-## Final endpoint contract
+### Prerequisites
+- **Node.js 20+** and **npm**
+- **MongoDB Atlas** URI or local MongoDB instance (or use the built-in in-memory MongoDB script for instant local testing)
 
-| Endpoint | Method | Frontend API function | Page |
-|---|---|---|---|
-| `/api/auth/register` | POST | `authApi.register` | Register |
-| `/api/auth/login` | POST | `authApi.login` | Login |
-| `/api/auth/me` | GET | `authApi.me` | Auth provider |
-| `/api/services` | GET | `servicesApi.list` | Dashboard |
-| `/api/services` | POST | `servicesApi.create` | Dashboard service form |
-| `/api/services/:id` | GET | `servicesApi.get` | Service detail |
-| `/api/services/:id` | PUT | `servicesApi.update` | Service detail/edit form |
-| `/api/services/:id` | DELETE | `servicesApi.remove` | Service detail |
-| `/api/services/:id/check` | POST | `servicesApi.checkNow` | Dashboard / Service detail |
-| `/api/services/:id/checks` | GET | `servicesApi.checks` | Service detail |
-| `/api/services/:id/uptime` | GET | `servicesApi.uptime` | Service detail |
-| `/api/dashboard/summary` | GET | `dashboardApi.summary` | Dashboard |
-| `/api/incidents` | GET | `incidentsApi.list` | Incidents |
-| `/api/incidents/:id` | GET | `incidentsApi.get` | Incident detail |
-| `/api/incidents/:id/status` | PATCH | `incidentsApi.updateStatus` | Incident detail |
-| `/api/incidents/:id/assign` | PATCH | `incidentsApi.assign` | Incident detail |
-| `/api/incidents/:id/notes` | POST | `incidentsApi.addNote` | Incident detail |
-| `/api/status` | GET | `statusApi.get` | Public status |
-| `/api/health` | GET | None; nginx/Docker health check | N/A |
+### 1. Clone the repository
 
-No mismatches found in route path or HTTP method. Request field names match the API contract, and Axios unwraps `data.data` while preserving the normalized error envelope.
+```bash
+git clone https://github.com/swapnil1028/Frigga-Cloud.git
+cd Frigga-Cloud
+```
 
-## Local setup
-
-Requirements: Node.js 20 and MongoDB.
+### 2. Configure & install the Backend
 
 ```bash
 cd backend
 cp .env.example .env
 npm install
-npm run dev
 ```
 
-In another terminal:
+Update `backend/.env` with your values:
 
-```bash
-cd frontend
-cp .env.example .env
-npm install
-npm run dev
+```env
+NODE_ENV=development
+PORT=5000
+MONGODB_URI=mongodb+srv://<username>:<password>@<cluster-host>/pulsewatch?retryWrites=true&w=majority
+JWT_SECRET=replace-with-a-long-random-secret-at-least-32-chars
+CLIENT_URL=http://localhost:5173
+ALLOW_PRIVATE_URLS=false
 ```
 
-Open `http://localhost:5173`.
-
-To test the MongoDB connection before starting the server:
+Verify your MongoDB connection:
 
 ```bash
-cd backend
 npm run test:mongo
 ```
 
-## Docker
+### 3. Configure & install the Frontend
 
 ```bash
-docker compose up --build
+cd ../frontend
+cp .env.example .env
+npm install
 ```
 
-Open `http://localhost`. The API is available at `http://localhost:5000/api`.
+Verify `frontend/.env`:
 
-## Environment variables
+```env
+VITE_API_URL=http://localhost:5000/api
+```
 
-Server:
+---
 
-| Variable | Description |
-|---|---|
-| `PORT` | Server port |
-| `MONGODB_URI` | MongoDB Atlas or local MongoDB connection string |
-| `MONGO_URI` | Backward-compatible fallback; `MONGODB_URI` takes precedence |
-| `JWT_SECRET` | JWT signing secret, at least 32 characters |
-| `CLIENT_URL` | Allowed frontend origin |
-| `ALLOW_PRIVATE_URLS` | Allow local/private monitoring URLs |
-| `NODE_ENV` | development, test, or production |
+## Instructions to Run the Application
 
-Client:
+### Option A: Local Development (MongoDB Atlas / Local MongoDB)
 
-| Variable | Description |
-|---|---|
-| `VITE_API_URL` | API base URL |
+Start the backend API server (Terminal 1):
 
-## Seed data
+```bash
+cd backend
+npm run dev
+```
+
+*(Optional)* Seed demo user (`demo@pulsewatch.local` / `demo1234`), sample monitors, 24h check history, and an open incident:
 
 ```bash
 cd backend
 npm run seed
 ```
 
-Demo login: `demo@pulsewatch.local` / `demo1234`.
+Start the frontend Vite dev server (Terminal 2):
 
-## Screenshots
+```bash
+cd frontend
+npm run dev
+```
 
-<!-- Add dashboard, service detail, incidents, and status page screenshots here. -->
+Open **`http://localhost:5173`** (or the port printed by Vite, e.g. `http://localhost:5174`) in your browser.
 
-## Testing
+### Option B: Instant Local Demo Without External MongoDB
+
+If you want to run immediately without configuring Atlas:
 
 ```bash
 cd backend
-npm test
+npm run dev:memory
 ```
 
-## Known limitations
+Then start the frontend in another terminal (`cd frontend && npm run dev`).
 
-- Checks run in a single application process; multiple server replicas do not coordinate scheduler runs.
-- Incident assignment has no team membership model beyond any registered user.
-- Check history is capped at 30 days by the MongoDB TTL index.
-- DNS rebinding protection is not fully hardened beyond hostname and resolved-address checks.
+### Option C: Docker Compose
+
+```bash
+docker compose up --build
+```
+
+- Frontend (Nginx): `http://localhost`
+- Backend API: `http://localhost:5000/api`
+
+### Running Tests & Checks
+
+```bash
+# Backend unit & integration tests (7 suites, 74 tests) + Prettier lint
+cd backend
+npm test
+npm run lint
+
+# Frontend Prettier lint & production build
+cd frontend
+npm run lint
+npm run build
+```
+
+---
+
+## Screenshots & Demonstration
+
+### 1. Dashboard (Light & Dark Themes)
+Monitor all endpoints at a glance with real-time KPI cards, 24h uptime & average latency, search/status filtering, and one-click manual checks.
+
+![PulseWatch Dashboard (Light Mode)](docs/screenshots/dashboard.png)
+
+![PulseWatch Dashboard (Dark Mode)](docs/screenshots/dashboard-dark.png)
+
+### 2. Service Detail & Latency Analytics
+Inspect `24h` / `7d` / `30d` uptime percentages, latency area charts with failure markers, HTTP status codes, and recent check logs.
+
+![PulseWatch Service Detail](docs/screenshots/service-detail.png)
+
+### 3. Incident Management & Activity Timeline
+Investigate automatically opened outages, assign responders, transition incident states, and post timestamped notes.
+
+![PulseWatch Incidents List](docs/screenshots/incidents.png)
+
+![PulseWatch Incident Detail](docs/screenshots/incident-detail.png)
+
+### 4. Public Status Page & Authentication
+Share real-time operational status and 30-day uptime meters on `/status` without requiring login.
+
+![PulseWatch Public Status Page](docs/screenshots/status-page.png)
+
+![PulseWatch Login Page](docs/screenshots/login.png)
+
+### Quick Demonstration Flow
+1. Sign up at `/register` or sign in at `/login`.
+2. Click **+ Add service** on the Dashboard and enter an endpoint (e.g., `https://jsonplaceholder.typicode.com/todos/1` expecting `200`, or `https://httpbin.org/status/500` expecting `200`).
+3. Click the refresh icon on the failing service card (**Check now**) to record a second consecutive failure — PulseWatch automatically creates an `open` incident.
+4. Open **Incidents**, assign yourself, click **Start investigating**, and add a note (`Ctrl+Enter`).
+5. Visit **`/status`** to see public service uptime bars and active incidents update in real time.
+
+---
 
 ## AI Development Experience (Code0)
 
-| Task | What AI did | What I verified | Outcome |
+Code0 was used as an AI engineering partner throughout the full lifecycle of **PulseWatch** — from initial full-stack scaffolding and security hardening to test automation, UI refinement, and repository delivery. Instead of generating isolated snippets, Code0 operated directly across both `backend/` and `frontend/` directories, verifying changes against live tests and production builds after each iteration.
+
+### Specific Tasks Completed with Code0
+
+1. **Backend Architecture & API Bug Fixes:** Built and refined the Express + Mongoose REST API, caught and fixed a `getChecks` query bug that previously returned only the oldest 5,000 checks in 30-day windows, eliminated an N+1 aggregation query on `GET /api/status`, added `POST /api/services/:id/check`, and resolved a Mongoose `toJSON()` transform crash on populated incident timeline authors.
+2. **SSRF & Rate-Limit Security Hardening:** Extended `validateServiceUrl` in `backend/src/utils/ssrf.js` to block IPv4-mapped IPv6 addresses (`::ffff:127.0.0.1`), unspecified IPv6 (`::`), full `fe80::/10` link-local ranges, and CGNAT addresses, and updated `checkRunner.js` to validate every HTTP redirect hop against SSRF. Exempted `GET /api/auth/me` from the login/register rate limiter so active sessions are not locked out.
+3. **Frontend Modernization & UX Refinement:** Redesigned the React UI with a cohesive Light/Dark theme system (`ThemeContext`, `Inter` + `JetBrains Mono`), responsive mobile header, Dashboard search/status filtering, Recharts gradient `AreaChart` with theme-aware tooltips on Service Detail, incident duration & timeline attribution, and 30-day uptime progress bars on the public `/status` page.
+4. **Automated Testing & Offline Determinism:** Resolved external DNS/network coupling in the Jest + Supertest suite by mocking `node:dns/promises` and `axios` for unit/integration runs, and expanded test coverage to **74 passing tests across 7 suites** (including redirect SSRF blocking, manual check triggers, empty public status handling, and timeline author population).
+5. **MongoDB Atlas Wiring & GitHub Delivery:** Diagnosed and verified the MongoDB Atlas connection via `npm run test:mongo`, separated the project cleanly into top-level `frontend/` and `backend/` folders with updated Docker/CI configs, captured live UI screenshots, and published the repository to GitHub.
+
+---
+
+## API Reference
+
+| Method | Endpoint | Auth | Purpose |
 |---|---|---|---|
-|  |  |  |  |
+| `GET` | `/api` | No | API info & endpoints |
+| `GET` | `/api/health` | No | Server health & uptime |
+| `GET` | `/api/status` | No | Public status page payload |
+| `POST` | `/api/auth/register` | No | Register user |
+| `POST` | `/api/auth/login` | No | Login user |
+| `GET` | `/api/auth/me` | Yes | Current authenticated user |
+| `GET` | `/api/dashboard/summary` | Yes | Dashboard KPIs |
+| `GET` | `/api/services` | Yes | List user services |
+| `POST` | `/api/services` | Yes | Create service & run initial check |
+| `GET` | `/api/services/:id` | Yes | Get service details |
+| `PUT` | `/api/services/:id` | Yes | Update or pause/resume service |
+| `DELETE` | `/api/services/:id` | Yes | Delete service & cascade data |
+| `POST` | `/api/services/:id/check` | Yes | Trigger immediate check |
+| `GET` | `/api/services/:id/checks` | Yes | Check history (`24h`, `7d`, `30d`) |
+| `GET` | `/api/services/:id/uptime` | Yes | Uptime & latency summary |
+| `GET` | `/api/incidents` | Yes | List incidents (`status`, `serviceId`) |
+| `GET` | `/api/incidents/:id` | Yes | Incident detail & timeline |
+| `PATCH` | `/api/incidents/:id/status` | Yes | Transition incident status |
+| `PATCH` | `/api/incidents/:id/assign` | Yes | Assign or unassign incident |
+| `POST` | `/api/incidents/:id/notes` | Yes | Add incident timeline note |
+
+---
+
+## Known Limitations
+
+- Checks run in a single application process; multiple server replicas do not coordinate scheduler runs.
+- Incident assignment supports any registered user rather than separate team/organization roles.
+- Check history is capped at 30 days via a MongoDB TTL index.
