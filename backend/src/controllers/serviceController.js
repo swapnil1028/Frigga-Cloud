@@ -1,12 +1,12 @@
 import { CheckResult } from "../models/CheckResult.js";
-import { Service } from "../models/Service.js";
 import { Incident } from "../models/Incident.js";
+import { Service } from "../models/Service.js";
+import { runCheck } from "../services/checkRunner.js";
+import { getUptime } from "../services/uptimeService.js";
 import { ApiError } from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { successResponse } from "../utils/response.js";
 import { validateServiceUrl } from "../utils/ssrf.js";
-import { runCheck } from "../services/checkRunner.js";
-import { getUptime } from "../services/uptimeService.js";
 
 async function findOwnedService(id, ownerId) {
   const service = await Service.findOne({ _id: id, owner: ownerId });
@@ -20,7 +20,54 @@ function publicService(service) {
 
 export const listServices = asyncHandler(async (req, res) => {
   const services = await Service.find({ owner: req.user._id }).sort({ createdAt: -1 });
-  return successResponse(res, 200, services.map(publicService));
+  const serviceIds = services.map((service) => service._id);
+
+  const recentRows = serviceIds.length
+    ? await CheckResult.aggregate([
+        { $match: { service: { $in: serviceIds } } },
+        { $sort: { checkedAt: -1 } },
+        {
+          $group: {
+            _id: "$service",
+            checks: {
+              $push: {
+                status: "$status",
+                responseTimeMs: "$responseTimeMs",
+                checkedAt: "$checkedAt",
+              },
+            },
+          },
+        },
+        {
+          $project: {
+            checks: { $slice: ["$checks", 24] },
+          },
+        },
+      ])
+    : [];
+
+  const recentMap = new Map(
+    recentRows.map((row) => [
+      row._id.toString(),
+      row.checks
+        .slice()
+        .reverse()
+        .map((c) => ({
+          status: c.status,
+          responseTimeMs: c.responseTimeMs,
+          checkedAt: c.checkedAt.toISOString(),
+        })),
+    ]),
+  );
+
+  return successResponse(
+    res,
+    200,
+    services.map((service) => ({
+      ...publicService(service),
+      recentChecks: recentMap.get(service._id.toString()) || [],
+    })),
+  );
 });
 
 export const createService = asyncHandler(async (req, res) => {
@@ -32,7 +79,11 @@ export const createService = asyncHandler(async (req, res) => {
     ]);
   }
 
-  const service = await Service.create({ ...req.body, owner: req.user._id });
+  const payload = { ...req.body, owner: req.user._id };
+  if (req.body.maintenanceUntil) {
+    payload.maintenanceUntil = new Date(req.body.maintenanceUntil);
+  }
+  const service = await Service.create(payload);
   await runCheck(service);
   return successResponse(res, 201, publicService(service));
 });
@@ -53,7 +104,13 @@ export const updateService = asyncHandler(async (req, res) => {
       ]);
     }
   }
-  Object.assign(service, req.body);
+  const updateFields = { ...req.body };
+  if ("maintenanceUntil" in updateFields) {
+    updateFields.maintenanceUntil = updateFields.maintenanceUntil
+      ? new Date(updateFields.maintenanceUntil)
+      : null;
+  }
+  Object.assign(service, updateFields);
   await service.save();
   return successResponse(res, 200, publicService(service));
 });

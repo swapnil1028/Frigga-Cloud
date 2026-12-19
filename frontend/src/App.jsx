@@ -6,6 +6,7 @@ import Dashboard from "./pages/Dashboard";
 import ServiceDetail from "./pages/ServiceDetail";
 import Incidents from "./pages/Incidents";
 import IncidentDetail from "./pages/IncidentDetail";
+import Alerts from "./pages/Alerts";
 import StatusPage from "./pages/StatusPage";
 import NotFound from "./pages/NotFound";
 
@@ -22,6 +23,7 @@ export default function App() {
           <Route path="/services/:id" element={<ServiceDetail />} />
           <Route path="/incidents" element={<Incidents />} />
           <Route path="/incidents/:id" element={<IncidentDetail />} />
+          <Route path="/alerts" element={<Alerts />} />
         </Route>
       </Route>
 

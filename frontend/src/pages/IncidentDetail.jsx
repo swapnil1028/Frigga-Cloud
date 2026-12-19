@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, ExternalLink, UserCheck, UserMinus } from "lucide-react";
+import { ArrowLeft, Copy, ExternalLink, UserCheck, UserMinus } from "lucide-react";
 import { incidentsApi } from "../api/incidents";
 import { useAuth } from "../context/AuthContext";
 import Badge from "../components/Badge";
@@ -58,6 +58,34 @@ export default function IncidentDetail() {
 
   const toggleAssignment = async () => {
     const isAssignedToMe = incident.assignee?.id === user?.id;
+
+    const copyPostmortem = async () => {
+      const lines = [
+        `# Incident Postmortem: ${incident.title}`,
+        "",
+        `- **Service:** ${incident.service?.name || "Unknown"} (${incident.service?.url || "-"})`,
+        `- **Severity:** ${incident.severity}`,
+        `- **Status:** ${incident.status}`,
+        `- **Started At:** ${new Date(incident.startedAt).toISOString()}`,
+        `- **Resolved At:** ${incident.resolvedAt ? new Date(incident.resolvedAt).toISOString() : "Ongoing"}`,
+        `- **Duration:** ${formatDuration(incident.startedAt, incident.resolvedAt)}`,
+        `- **Assignee:** ${incident.assignee?.name || "Unassigned"}`,
+        "",
+        "## Timeline",
+        ...incident.timeline.map(
+          (entry) =>
+            `- **${new Date(entry.createdAt).toISOString()}** [${entry.type}] ${entry.message}${
+              entry.author?.name ? ` (${entry.author.name})` : ""
+            }`,
+        ),
+      ];
+      try {
+        await navigator.clipboard.writeText(lines.join("\n"));
+        setToast({ message: "Postmortem Markdown copied", tone: "success" });
+      } catch {
+        setToast({ message: "Clipboard copy unavailable", tone: "danger" });
+      }
+    };
     setSubmitting(true);
     setError("");
     try {
@@ -121,6 +149,34 @@ export default function IncidentDetail() {
         : [];
   const isAssignedToMe = incident.assignee?.id === user?.id;
 
+  const copyPostmortem = async () => {
+    const lines = [
+      `# Incident Postmortem: ${incident.title}`,
+      "",
+      `- **Service:** ${incident.service?.name || "Unknown"} (${incident.service?.url || "-"})`,
+      `- **Severity:** ${incident.severity}`,
+      `- **Status:** ${incident.status}`,
+      `- **Started At:** ${new Date(incident.startedAt).toISOString()}`,
+      `- **Resolved At:** ${incident.resolvedAt ? new Date(incident.resolvedAt).toISOString() : "Ongoing"}`,
+      `- **Duration:** ${formatDuration(incident.startedAt, incident.resolvedAt)}`,
+      `- **Assignee:** ${incident.assignee?.name || "Unassigned"}`,
+      "",
+      "## Timeline",
+      ...incident.timeline.map(
+        (entry) =>
+          `- **${new Date(entry.createdAt).toISOString()}** [${entry.type}] ${entry.message}${
+            entry.author?.name ? ` (${entry.author.name})` : ""
+          }`,
+      ),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setToast({ message: "Postmortem Markdown copied", tone: "success" });
+    } catch {
+      setToast({ message: "Clipboard copy unavailable", tone: "danger" });
+    }
+  };
+
   return (
     <div className="page">
       <Link className="back-link" to="/incidents">
@@ -148,6 +204,9 @@ export default function IncidentDetail() {
           </div>
         </div>
         <div className="header-actions">
+          <Button variant="secondary" type="button" onClick={copyPostmortem}>
+            <Copy size={15} /> Copy Postmortem
+          </Button>
           <Button variant="secondary" type="button" loading={submitting} onClick={toggleAssignment}>
             {isAssignedToMe ? <UserMinus size={15} /> : <UserCheck size={15} />}
             {isAssignedToMe ? "Unassign me" : "Assign to me"}

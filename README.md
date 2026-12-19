@@ -10,20 +10,22 @@
 
 ## Features & Functionality
 
-- **Endpoint Monitoring & On-Demand Checks**
-  - Monitor HTTP/HTTPS endpoints with customizable `GET` or `HEAD` requests, expected HTTP status codes (`100–599`), check intervals (`1m`, `5m`, `10m`, `30m`), and public/private visibility.
+- **Endpoint Monitoring, Assertions & SSL Inspection**
+  - Monitor HTTP/HTTPS endpoints with `GET`, `HEAD`, or `POST` requests (including custom JSON payloads and masked request headers), expected HTTP status codes (`100–599`), **response body keyword assertions**, check intervals (`1m`, `5m`, `10m`, `30m`), and public/private visibility.
+  - **SSL/TLS Certificate Monitoring:** Inspects HTTPS certificates during checks, tracks remaining days until expiry, and surfaces warnings on expiring certificates.
+  - **Maintenance Windows:** Schedule 1-hour maintenance windows on a service so planned downtime does not trigger false incidents.
   - Background `node-cron` scheduler runs due checks automatically every minute in batches, plus an instant **Check now** action (`POST /api/services/:id/check`) from the Dashboard or Service Detail page.
-  - Pause and resume monitoring without deleting historical metrics.
-- **Uptime Analytics & Latency Visualization**
-  - Real-time KPI summary cards on the Dashboard (Total services, Operational, Down, Open incidents, 24h average uptime, and 24h average response latency).
-  - Interactive `24h`, `7d`, and `30d` time-range analytics per service with gradient response-latency area charts, failed-check markers, and expandable check-result logs (30-day TTL retention in MongoDB).
+- **Real-Time SSE Live Feed & Uptime Analytics**
+  - **Server-Sent Events (SSE):** Streams check completions and incident transitions (`GET /api/events` & `/api/events/public`) live to the Dashboard, Service Detail, and Public Status pages.
+  - Real-time KPI summary cards on the Dashboard, interactive **24-slot segmented uptime bars**, and `P50` / `P95` / `P99` response latency percentiles alongside `24h` / `7d` / `30d` area charts and check logs.
   - Live search and status filtering (`All`, `Up`, `Down`, `Paused`) across monitored services.
-- **Automated Incident Lifecycle & Collaboration**
-  - **Smart Alerting:** Automatically opens a `major` incident only after **2 consecutive failed checks** to eliminate single-blip false positives, while preventing duplicate active incidents.
-  - **Auto-Recovery:** Automatically resolves open/investigating incidents and records a recovery event when the service passes its next check.
-  - **Incident Workflow:** Transition incidents (`open` → `investigating` → `resolved`), assign/unassign responders, track live incident duration, and collaborate via an author-attributed activity timeline (`Ctrl/Cmd+Enter` quick notes).
-- **Public Status Page**
-  - Unauthenticated `/status` view displaying overall system health (`All systems operational`, `Partial service degradation`, or `Major service outage`), 30-day uptime progress bars for active public services, and ongoing incidents.
+- **Alert Integrations & Automated Incident Lifecycle**
+  - **Webhook Channels (`/alerts`):** Connect Discord, Slack, or custom JSON webhooks (signed with `X-PulseWatch-Signature` HMAC-SHA256) with one-click **Send test** delivery.
+  - **Smart Alerting & Auto-Recovery:** Automatically opens a `major` incident after **2 consecutive failed checks** (when not in maintenance), fires alert webhooks, and auto-resolves on recovery.
+  - **Incident Workflow & Postmortems:** Transition incidents (`open` → `investigating` → `resolved`), assign/unassign responders, post timeline notes (`Ctrl/Cmd+Enter`), and export a formatted **Markdown Postmortem**.
+- **Public Status Page & Embeddable SVG Badges**
+  - Unauthenticated `/status` view displaying overall system health, 30-day uptime progress bars, segmented check bars, and ongoing incidents.
+  - **Embeddable SVG Status Shields:** Live `GET /api/status/:id/badge.svg` shields with one-click Markdown copy on public services.
 - **Security & UX**
   - JWT authentication with `bcryptjs` password hashing, Zod request validation, Helmet security headers, and brute-force rate limiting on login/register.
   - SSRF protection blocking localhost, private IPv4/IPv6 ranges, IPv4-mapped IPv6 addresses, private DNS resolutions, and unsafe HTTP redirects.
@@ -38,7 +40,7 @@
 | **Frontend** | React 18, Vite 6, React Router v6, Recharts, Lucide React, Axios, CSS Custom Properties (`Inter` + `JetBrains Mono`) |
 | **Backend** | Node.js 20, Express 4, Mongoose 8, Zod, JSON Web Tokens (`jsonwebtoken`), `bcryptjs`, `node-cron`, Axios, Helmet, CORS, `express-rate-limit` |
 | **Database** | MongoDB / MongoDB Atlas (with 30-day TTL index on check history) |
-| **Testing & Quality** | Jest 29, Supertest, `mongodb-memory-server`, Prettier |
+| **Testing & Quality** | Jest 29, Supertest, `mongodb-memory-server`, Playwright E2E, Prettier |
 | **DevOps** | Docker, Docker Compose, Nginx, GitHub Actions |
 
 ---
@@ -79,14 +81,16 @@ Frigga-Cloud/
 ├── frontend/
 │   ├── src/
 │   │   ├── api/            # Axios client & endpoint wrappers
-│   │   ├── components/     # AppLayout, Modal, ServiceForm, StatCard, Table, etc.
+│   │   ├── components/     # AppLayout, Modal, ServiceForm, UptimeBars, StatCard, etc.
 │   │   ├── context/        # AuthContext & ThemeContext
-│   │   ├── pages/          # Dashboard, ServiceDetail, Incidents, IncidentDetail, StatusPage, AuthPage
+│   │   ├── hooks/          # useLiveEvents (SSE)
+│   │   ├── pages/          # Dashboard, ServiceDetail, Incidents, IncidentDetail, Alerts, StatusPage
 │   │   ├── styles/         # theme.css & global.css
 │   │   └── utils/          # Relative time & duration formatters
 │   ├── Dockerfile
 │   ├── nginx.conf
 │   └── package.json
+├── e2e/                    # Playwright end-to-end browser test suite
 ├── docs/
 │   ├── screenshots/        # Application UI screenshots
 │   ├── MONGODB_ATLAS.md
@@ -203,7 +207,7 @@ docker compose up --build
 ### Running Tests & Checks
 
 ```bash
-# Backend unit & integration tests (7 suites, 74 tests) + Prettier lint
+# Backend unit & integration tests (8 suites, 81 tests) + Prettier lint
 cd backend
 npm test
 npm run lint
@@ -212,6 +216,11 @@ npm run lint
 cd frontend
 npm run lint
 npm run build
+
+# End-to-end browser tests (Playwright)
+cd e2e
+npm install
+npm test
 ```
 
 ---
@@ -237,7 +246,12 @@ Investigate automatically opened outages, assign responders, transition incident
 
 ![PulseWatch Incident Detail](docs/screenshots/incident-detail.png)
 
-### 4. Public Status Page & Authentication
+### 4. Alert Channels (Discord / Slack / HMAC Webhooks)
+Configure webhook notification channels, test live delivery, and pause or delete alert targets.
+
+![PulseWatch Alert Channels](docs/screenshots/alerts.png)
+
+### 5. Public Status Page & Authentication
 Share real-time operational status and 30-day uptime meters on `/status` without requiring login.
 
 ![PulseWatch Public Status Page](docs/screenshots/status-page.png)
@@ -262,7 +276,7 @@ Code0 was used as an AI engineering partner throughout the full lifecycle of **P
 1. **Backend Architecture & API Bug Fixes:** Built and refined the Express + Mongoose REST API, caught and fixed a `getChecks` query bug that previously returned only the oldest 5,000 checks in 30-day windows, eliminated an N+1 aggregation query on `GET /api/status`, added `POST /api/services/:id/check`, and resolved a Mongoose `toJSON()` transform crash on populated incident timeline authors.
 2. **SSRF & Rate-Limit Security Hardening:** Extended `validateServiceUrl` in `backend/src/utils/ssrf.js` to block IPv4-mapped IPv6 addresses (`::ffff:127.0.0.1`), unspecified IPv6 (`::`), full `fe80::/10` link-local ranges, and CGNAT addresses, and updated `checkRunner.js` to validate every HTTP redirect hop against SSRF. Exempted `GET /api/auth/me` from the login/register rate limiter so active sessions are not locked out.
 3. **Frontend Modernization & UX Refinement:** Redesigned the React UI with a cohesive Light/Dark theme system (`ThemeContext`, `Inter` + `JetBrains Mono`), responsive mobile header, Dashboard search/status filtering, Recharts gradient `AreaChart` with theme-aware tooltips on Service Detail, incident duration & timeline attribution, and 30-day uptime progress bars on the public `/status` page.
-4. **Automated Testing & Offline Determinism:** Resolved external DNS/network coupling in the Jest + Supertest suite by mocking `node:dns/promises` and `axios` for unit/integration runs, and expanded test coverage to **74 passing tests across 7 suites** (including redirect SSRF blocking, manual check triggers, empty public status handling, and timeline author population).
+4. **Automated Testing & Playwright E2E Verification:** Resolved external DNS/network coupling in the Jest + Supertest suite by mocking `node:dns/promises` and `axios`, expanded backend test coverage to **81 passing tests across 8 suites**, and built a full-stack **Playwright E2E suite** (`e2e/tests/pulsewatch.spec.js`) verifying registration, Live SSE updates, body/POST checks, HMAC webhook delivery, incident recovery, postmortem export, SVG badges, and theme persistence in a real browser.
 5. **MongoDB Atlas Wiring & GitHub Delivery:** Diagnosed and verified the MongoDB Atlas connection via `npm run test:mongo`, separated the project cleanly into top-level `frontend/` and `backend/` folders with updated Docker/CI configs, captured live UI screenshots, and published the repository to GitHub.
 
 ---
@@ -274,6 +288,9 @@ Code0 was used as an AI engineering partner throughout the full lifecycle of **P
 | `GET` | `/api` | No | API info & endpoints |
 | `GET` | `/api/health` | No | Server health & uptime |
 | `GET` | `/api/status` | No | Public status page payload |
+| `GET` | `/api/status/:id/badge.svg` | No | Embeddable SVG status shield |
+| `GET` | `/api/events` | Yes | Authenticated SSE live event stream |
+| `GET` | `/api/events/public` | No | Public SSE live event stream |
 | `POST` | `/api/auth/register` | No | Register user |
 | `POST` | `/api/auth/login` | No | Login user |
 | `GET` | `/api/auth/me` | Yes | Current authenticated user |
@@ -291,6 +308,11 @@ Code0 was used as an AI engineering partner throughout the full lifecycle of **P
 | `PATCH` | `/api/incidents/:id/status` | Yes | Transition incident status |
 | `PATCH` | `/api/incidents/:id/assign` | Yes | Assign or unassign incident |
 | `POST` | `/api/incidents/:id/notes` | Yes | Add incident timeline note |
+| `GET` | `/api/channels` | Yes | List alert notification channels |
+| `POST` | `/api/channels` | Yes | Create Discord/Slack/Webhook channel |
+| `PATCH` | `/api/channels/:id` | Yes | Toggle or rename alert channel |
+| `DELETE` | `/api/channels/:id` | Yes | Delete alert channel |
+| `POST` | `/api/channels/:id/test` | Yes | Send test alert notification |
 
 ---
 

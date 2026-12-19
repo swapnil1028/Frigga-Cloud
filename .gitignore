@@ -14,3 +14,5 @@ coverage/
 !**/.env.example
 *.log
 pulsewatch/
+test-results/
+playwright-report/

@@ -10,6 +10,8 @@ import Card from "../components/Card";
 import EmptyState from "../components/EmptyState";
 import ErrorState from "../components/ErrorState";
 import Skeleton from "../components/Skeleton";
+import UptimeBars from "../components/UptimeBars";
+import { useLiveEvents } from "../hooks/useLiveEvents";
 import { formatRelativeTime, incidentSeverityTone, serviceStatusTone } from "../utils/format";
 
 export default function StatusPage() {
@@ -42,6 +44,13 @@ export default function StatusPage() {
     const interval = window.setInterval(() => load(true), 60000);
     return () => window.clearInterval(interval);
   }, [load]);
+
+  useLiveEvents({
+    isPublic: true,
+    onEvent: () => {
+      load(true);
+    },
+  });
 
   const banner = status?.overallStatus || "operational";
 
@@ -137,6 +146,11 @@ export default function StatusPage() {
                             ).toLocaleTimeString()})`
                           : "never"}
                       </small>
+                      {service.recentChecks?.length > 0 && (
+                        <div style={{ marginTop: 6, maxWidth: 260 }}>
+                          <UptimeBars checks={service.recentChecks} slots={24} />
+                        </div>
+                      )}
                     </div>
                     <div className="public-service-values">
                       <div className="uptime-meter">
@@ -153,11 +167,11 @@ export default function StatusPage() {
                         </strong>
                       </div>
                       <Badge
-                        tone={serviceStatusTone(service.status)}
+                        tone={service.inMaintenance ? "warning" : serviceStatusTone(service.status)}
                         dot
-                        pulse={service.status === "up"}
+                        pulse={!service.inMaintenance && service.status === "up"}
                       >
-                        {service.status}
+                        {service.inMaintenance ? "maintenance" : service.status}
                       </Badge>
                     </div>
                   </div>

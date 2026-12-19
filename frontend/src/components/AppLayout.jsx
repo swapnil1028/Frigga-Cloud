@@ -7,6 +7,7 @@ import {
   Sun,
   ExternalLink,
   AlertTriangle,
+  Bell,
   Menu,
   X,
   LogOut,
@@ -99,6 +100,9 @@ export default function AppLayout() {
           </NavLink>
           <NavLink to="/incidents" onClick={closeDrawer}>
             <AlertTriangle size={17} /> Incidents
+          </NavLink>
+          <NavLink to="/alerts" onClick={closeDrawer}>
+            <Bell size={17} /> Alerts
           </NavLink>
           <a href="/status" target="_blank" rel="noreferrer" onClick={closeDrawer}>
             <ExternalLink size={17} /> Status page

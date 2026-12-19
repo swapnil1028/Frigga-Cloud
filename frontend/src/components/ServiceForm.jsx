@@ -11,6 +11,10 @@ const DEFAULT_FORM = {
   method: "GET",
   intervalMinutes: 5,
   expectedStatus: 200,
+  expectedBody: "",
+  requestBody: "",
+  headerKey: "",
+  headerValue: "",
   isPublic: true,
 };
 
@@ -30,6 +34,10 @@ export default function ServiceForm({ open, service, onClose, onSaved }) {
             method: service.method,
             intervalMinutes: service.intervalMinutes,
             expectedStatus: service.expectedStatus,
+            expectedBody: service.expectedBody || "",
+            requestBody: service.requestBody || "",
+            headerKey: "",
+            headerValue: "",
             isPublic: service.isPublic,
           }
         : DEFAULT_FORM,
@@ -57,9 +65,23 @@ export default function ServiceForm({ open, service, onClose, onSaved }) {
     setErrors({});
     setError("");
     try {
+      const payload = {
+        name: form.name,
+        url: form.url,
+        method: form.method,
+        intervalMinutes: form.intervalMinutes,
+        expectedStatus: form.expectedStatus,
+        expectedBody: form.expectedBody.trim() || null,
+        requestBody: form.method === "POST" ? form.requestBody.trim() || null : null,
+        isPublic: form.isPublic,
+      };
+      if (form.headerKey.trim()) {
+        payload.requestHeaders = [{ key: form.headerKey.trim(), value: form.headerValue }];
+      }
+
       const saved = service
-        ? await servicesApi.update(service.id, form)
-        : await servicesApi.create(form);
+        ? await servicesApi.update(service.id, payload)
+        : await servicesApi.create(payload);
       onSaved(saved);
       onClose();
     } catch (apiError) {
@@ -109,6 +131,7 @@ export default function ServiceForm({ open, service, onClose, onSaved }) {
           >
             <option value="GET">GET</option>
             <option value="HEAD">HEAD</option>
+            <option value="POST">POST</option>
           </Select>
           <Select
             id="service-interval"
@@ -123,18 +146,61 @@ export default function ServiceForm({ open, service, onClose, onSaved }) {
             <option value={30}>Every 30 minutes</option>
           </Select>
         </div>
-        <Input
-          id="service-status"
-          name="expectedStatus"
-          label="Expected HTTP status"
-          type="number"
-          min="100"
-          max="599"
-          value={form.expectedStatus}
-          onChange={update}
-          error={errors.expectedStatus}
-          required
-        />
+        <div className="form-grid">
+          <Input
+            id="service-status"
+            name="expectedStatus"
+            label="Expected HTTP status"
+            type="number"
+            min="100"
+            max="599"
+            value={form.expectedStatus}
+            onChange={update}
+            error={errors.expectedStatus}
+            required
+          />
+          <Input
+            id="service-body-assert"
+            name="expectedBody"
+            label="Body assertion (optional)"
+            placeholder='e.g. "status":"ok"'
+            value={form.expectedBody}
+            onChange={update}
+            error={errors.expectedBody}
+          />
+        </div>
+        {form.method === "POST" && (
+          <Input
+            id="service-request-body"
+            name="requestBody"
+            label="POST JSON body (optional)"
+            placeholder='{"ping":true}'
+            value={form.requestBody}
+            onChange={update}
+            error={errors.requestBody}
+          />
+        )}
+        <div className="form-grid">
+          <Input
+            id="service-header-key"
+            name="headerKey"
+            label="Custom header name (optional)"
+            placeholder="Authorization"
+            value={form.headerKey}
+            onChange={update}
+          />
+          <Input
+            id="service-header-value"
+            name="headerValue"
+            label="Custom header value"
+            type="password"
+            placeholder={
+              service?.requestHeaderKeys?.length ? "Leave blank to keep existing" : "Bearer ..."
+            }
+            value={form.headerValue}
+            onChange={update}
+          />
+        </div>
         <label className="checkbox-label">
           <input name="isPublic" type="checkbox" checked={form.isPublic} onChange={update} />
           Display on public status page

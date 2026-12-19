@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import {
   ArrowLeft,
+  Copy,
   ExternalLink,
   Globe,
   Lock,
@@ -19,7 +20,9 @@ import {
   Pencil,
   Play,
   RefreshCw,
+  ShieldCheck,
   Trash2,
+  Wrench,
 } from "lucide-react";
 import { incidentsApi } from "../api/incidents";
 import { servicesApi } from "../api/services";
@@ -34,6 +37,8 @@ import Skeleton from "../components/Skeleton";
 import Table from "../components/Table";
 import Tabs from "../components/Tabs";
 import Toast from "../components/Toast";
+import UptimeBars from "../components/UptimeBars";
+import { useLiveEvents } from "../hooks/useLiveEvents";
 import { formatRelativeTime, incidentStatusTone, serviceStatusTone } from "../utils/format";
 
 function ChartTooltip({ active, payload }) {
@@ -115,6 +120,16 @@ export default function ServiceDetail() {
     load();
   }, [load]);
 
+  useLiveEvents({
+    onEvent: (eventType, payload) => {
+      if (eventType === "check.completed" && payload?.data?.serviceId === id) {
+        load();
+      } else if (eventType === "incident.updated" && payload?.data?.serviceId === id) {
+        load();
+      }
+    },
+  });
+
   const runManualCheck = async () => {
     setCheckingNow(true);
     setError("");
@@ -140,6 +155,25 @@ export default function ServiceDetail() {
       setService(updated);
       setToast({
         message: updated.isActive ? "Monitoring resumed" : "Monitoring paused",
+        tone: "success",
+      });
+    } catch (apiError) {
+      setToast({ message: apiError.message, tone: "danger" });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const toggleMaintenance = async () => {
+    const inMaint =
+      service.maintenanceUntil && new Date(service.maintenanceUntil).getTime() > Date.now();
+    setSubmitting(true);
+    try {
+      const maintenanceUntil = inMaint ? null : new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      const updated = await servicesApi.update(id, { maintenanceUntil });
+      setService(updated);
+      setToast({
+        message: inMaint ? "Maintenance window ended" : "1h maintenance window scheduled",
         tone: "success",
       });
     } catch (apiError) {
@@ -197,6 +231,21 @@ export default function ServiceDetail() {
     );
   }
 
+  const inMaintenance =
+    service.maintenanceUntil && new Date(service.maintenanceUntil).getTime() > Date.now();
+  const apiBase = import.meta.env.VITE_API_URL || `${window.location.origin}/api`;
+  const badgeUrl = `${apiBase}/status/${service.id}/badge.svg`;
+  const badgeMarkdown = `![${service.name} Status](${badgeUrl})`;
+
+  const copyBadgeMarkdown = async () => {
+    try {
+      await navigator.clipboard.writeText(badgeMarkdown);
+      setToast({ message: "Badge Markdown copied to clipboard", tone: "success" });
+    } catch {
+      setToast({ message: "Clipboard copy unavailable", tone: "danger" });
+    }
+  };
+
   return (
     <div className="page">
       <Link className="back-link" to="/dashboard">
@@ -208,11 +257,17 @@ export default function ServiceDetail() {
           <h1>{service.name}</h1>
           <div className="service-meta">
             <Badge
-              tone={service.isActive ? serviceStatusTone(service.currentStatus) : "neutral"}
+              tone={
+                inMaintenance
+                  ? "warning"
+                  : service.isActive
+                    ? serviceStatusTone(service.currentStatus)
+                    : "neutral"
+              }
               dot
-              pulse={service.isActive && service.currentStatus === "up"}
+              pulse={!inMaintenance && service.isActive && service.currentStatus === "up"}
             >
-              {service.isActive ? service.currentStatus : "paused"}
+              {inMaintenance ? "maintenance" : service.isActive ? service.currentStatus : "paused"}
             </Badge>
             <a className="service-meta-link" href={service.url} target="_blank" rel="noreferrer">
               {service.url} <ExternalLink size={12} />
@@ -220,6 +275,11 @@ export default function ServiceDetail() {
             <span className="meta-pill mono">{service.method}</span>
             <span className="meta-pill mono">{service.intervalMinutes}m</span>
             <span className="meta-pill mono">HTTP {service.expectedStatus}</span>
+            {service.expectedBody && (
+              <span className="meta-pill mono" title={`Expected body: ${service.expectedBody}`}>
+                Body check
+              </span>
+            )}
             <span className="meta-pill">
               {service.isPublic ? <Globe size={11} /> : <Lock size={11} />}
               {service.isPublic ? "Public" : "Private"}
@@ -232,6 +292,14 @@ export default function ServiceDetail() {
           </Button>
           <Button variant="secondary" type="button" onClick={() => setEditOpen(true)}>
             <Pencil size={15} /> Edit
+          </Button>
+          <Button
+            variant="secondary"
+            type="button"
+            loading={submitting}
+            onClick={toggleMaintenance}
+          >
+            <Wrench size={15} /> {inMaintenance ? "End maintenance" : "Maintenance 1h"}
           </Button>
           <Button variant="secondary" type="button" loading={submitting} onClick={toggleActive}>
             {service.isActive ? <Pause size={15} /> : <Play size={15} />}
@@ -266,24 +334,58 @@ export default function ServiceDetail() {
           </strong>
         </Card>
         <Card className="uptime-stat">
-          <span>Total checks ({range})</span>
-          <strong>{uptime?.totalChecks ?? 0}</strong>
+          <span>Checks ({range})</span>
+          <strong>
+            {uptime?.successfulChecks ?? 0} / {uptime?.totalChecks ?? 0}
+          </strong>
         </Card>
         <Card className="uptime-stat">
-          <span>Successful checks</span>
-          <strong className="stat-success">{uptime?.successfulChecks ?? 0}</strong>
-        </Card>
-        <Card className="uptime-stat">
-          <span>Avg response time</span>
+          <span>Avg response</span>
           <strong>
             {uptime?.avgResponseTimeMs == null ? "No data" : `${uptime.avgResponseTimeMs} ms`}
+          </strong>
+        </Card>
+        <Card className="uptime-stat">
+          <span>SSL certificate</span>
+          <strong
+            className={
+              service.sslDaysRemaining == null
+                ? undefined
+                : service.sslDaysRemaining <= 14
+                  ? "stat-warning"
+                  : "stat-success"
+            }
+            style={{ fontSize: 18 }}
+          >
+            {service.sslDaysRemaining != null ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <ShieldCheck size={17} /> {service.sslDaysRemaining}d left
+              </span>
+            ) : service.url.startsWith("https://") ? (
+              "Pending"
+            ) : (
+              "HTTP (no TLS)"
+            )}
           </strong>
         </Card>
       </div>
 
       <Card className="chart-card">
         <div className="chart-card-header">
-          <h2>Response latency ({range})</h2>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <h2>Response latency ({range})</h2>
+            <div className="percentile-pills">
+              <span className="meta-pill mono">
+                P50 {uptime?.p50ResponseTimeMs != null ? `${uptime.p50ResponseTimeMs}ms` : "-"}
+              </span>
+              <span className="meta-pill mono">
+                P95 {uptime?.p95ResponseTimeMs != null ? `${uptime.p95ResponseTimeMs}ms` : "-"}
+              </span>
+              <span className="meta-pill mono">
+                P99 {uptime?.p99ResponseTimeMs != null ? `${uptime.p99ResponseTimeMs}ms` : "-"}
+              </span>
+            </div>
+          </div>
           <div className="chart-legend">
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: "var(--primary)" }} />
@@ -295,13 +397,18 @@ export default function ServiceDetail() {
             </span>
           </div>
         </div>
+        {checks.length > 0 && (
+          <div style={{ marginBottom: 14 }}>
+            <UptimeBars checks={checks.slice(-36)} slots={36} />
+          </div>
+        )}
         {chartData.length === 0 ? (
           <EmptyState
             title="No check data in this window"
             description="Run a manual check now or wait for the next scheduled check."
           />
         ) : (
-          <ResponsiveContainer width="100%" height={280}>
+          <ResponsiveContainer width="100%" height={260}>
             <AreaChart data={chartData} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
               <defs>
                 <linearGradient id="latencyGradient" x1="0" y1="0" x2="0" y2="1">
@@ -354,6 +461,25 @@ export default function ServiceDetail() {
           </ResponsiveContainer>
         )}
       </Card>
+
+      {service.isPublic && (
+        <Card className="detail-section" style={{ padding: "18px 20px" }}>
+          <div className="badge-embed-box">
+            <div>
+              <strong style={{ display: "block", fontSize: 15 }}>Embeddable Status Badge</strong>
+              <small style={{ color: "var(--muted)" }}>
+                Add a live uptime shield to your GitHub README or docs.
+              </small>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <img src={badgeUrl} alt={`${service.name} status badge`} height={22} />
+              <Button variant="secondary" size="sm" type="button" onClick={copyBadgeMarkdown}>
+                <Copy size={13} /> Copy Markdown
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
 
       <Card className="detail-section">
         <div className="detail-section-header">

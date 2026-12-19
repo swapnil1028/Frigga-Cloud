@@ -13,6 +13,8 @@ import {
   RefreshCw,
   Search,
   Server,
+  ShieldAlert,
+  Wrench,
   XCircle,
 } from "lucide-react";
 import { dashboardApi } from "../api/dashboard";
@@ -27,6 +29,8 @@ import Skeleton from "../components/Skeleton";
 import StatCard from "../components/StatCard";
 import Tabs from "../components/Tabs";
 import Toast from "../components/Toast";
+import UptimeBars from "../components/UptimeBars";
+import { useLiveEvents } from "../hooks/useLiveEvents";
 import { formatRelativeTime, serviceStatusTone } from "../utils/format";
 
 export default function Dashboard() {
@@ -80,6 +84,40 @@ export default function Dashboard() {
     return () => window.clearInterval(interval);
   }, [load]);
 
+  const { connected: liveConnected } = useLiveEvents({
+    onEvent: (eventType, payload) => {
+      if (eventType === "check.completed" && payload?.data) {
+        const d = payload.data;
+        setServices((current) =>
+          current.map((svc) =>
+            svc.id === d.serviceId
+              ? {
+                  ...svc,
+                  currentStatus: d.status,
+                  lastCheckedAt: d.checkedAt,
+                  sslDaysRemaining: d.sslDaysRemaining ?? svc.sslDaysRemaining,
+                  recentChecks: [
+                    ...(svc.recentChecks || []).slice(-23),
+                    {
+                      status: d.status,
+                      responseTimeMs: d.responseTimeMs,
+                      checkedAt: d.checkedAt,
+                    },
+                  ],
+                }
+              : svc,
+          ),
+        );
+        dashboardApi
+          .summary()
+          .then(setSummary)
+          .catch(() => {});
+      } else if (eventType === "incident.updated") {
+        load(true);
+      }
+    },
+  });
+
   const onSaved = (saved) => {
     setServices((current) => {
       const exists = current.some((service) => service.id === saved.id);
@@ -96,7 +134,9 @@ export default function Dashboard() {
     setCheckingId(service.id);
     try {
       const updated = await servicesApi.checkNow(service.id);
-      setServices((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+      setServices((current) =>
+        current.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+      );
       showToast(
         `${updated.name} is ${updated.currentStatus}`,
         updated.currentStatus === "down" ? "danger" : "success",
@@ -128,7 +168,13 @@ export default function Dashboard() {
     <div className="page">
       <header className="page-header">
         <div className="page-title-group">
-          <h1>Dashboard</h1>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <h1>Dashboard</h1>
+            <span className={`live-pill ${liveConnected ? "is-live" : ""}`}>
+              <span className="live-pill-dot" aria-hidden="true" />
+              {liveConnected ? "Live SSE" : "Polling"}
+            </span>
+          </div>
           <p className="page-subtitle">
             Real-time endpoint availability, response latency, and active incident health.
           </p>
@@ -244,91 +290,118 @@ export default function Dashboard() {
             </Card>
           ) : (
             <div className="services-grid">
-              {filteredServices.map((service) => (
-                <Card
-                  key={service.id}
-                  className={`service-card ${!service.isActive ? "is-paused" : ""}`}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => navigate(`/services/${service.id}`)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      navigate(`/services/${service.id}`);
-                    }
-                  }}
-                >
-                  <div className="service-card-head">
-                    <div className="service-card-title">
-                      <strong>{service.name}</strong>
-                      <a
-                        className="service-card-url"
-                        href={service.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={(event) => event.stopPropagation()}
-                        title={service.url}
-                      >
-                        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                          {service.url}
-                        </span>
-                        <ExternalLink size={11} style={{ flexShrink: 0 }} />
-                      </a>
-                    </div>
-                    <Badge
-                      tone={service.isActive ? serviceStatusTone(service.currentStatus) : "neutral"}
-                      dot
-                      pulse={service.isActive && service.currentStatus === "up"}
-                    >
-                      {service.isActive ? service.currentStatus : "paused"}
-                    </Badge>
-                  </div>
-
-                  <div className="service-card-pills">
-                    <span className="meta-pill mono">{service.method}</span>
-                    <span className="meta-pill mono">{service.intervalMinutes}m</span>
-                    <span className="meta-pill mono">HTTP {service.expectedStatus}</span>
-                    <span className="meta-pill">
-                      {service.isPublic ? <Globe size={11} /> : <Lock size={11} />}
-                      {service.isPublic ? "Public" : "Private"}
-                    </span>
-                    {!service.isActive && (
-                      <span className="meta-pill">
-                        <PauseCircle size={11} /> Paused
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="service-card-foot">
-                    <span
-                      title={
-                        service.lastCheckedAt
-                          ? new Date(service.lastCheckedAt).toLocaleString()
-                          : undefined
+              {filteredServices.map((service) => {
+                const inMaintenance =
+                  service.maintenanceUntil &&
+                  new Date(service.maintenanceUntil).getTime() > Date.now();
+                return (
+                  <Card
+                    key={service.id}
+                    className={`service-card ${!service.isActive ? "is-paused" : ""}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => navigate(`/services/${service.id}`)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        navigate(`/services/${service.id}`);
                       }
-                    >
-                      Checked {formatRelativeTime(service.lastCheckedAt)}
-                    </span>
-                    <div className="service-card-actions">
-                      <button
-                        type="button"
-                        className="icon-button"
-                        style={{ width: 28, height: 28, borderRadius: 7 }}
-                        title="Run check now"
-                        aria-label={`Run check for ${service.name}`}
-                        disabled={checkingId === service.id}
-                        onClick={(event) => handleQuickCheck(event, service)}
+                    }}
+                  >
+                    <div className="service-card-head">
+                      <div className="service-card-title">
+                        <strong>{service.name}</strong>
+                        <a
+                          className="service-card-url"
+                          href={service.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(event) => event.stopPropagation()}
+                          title={service.url}
+                        >
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                            {service.url}
+                          </span>
+                          <ExternalLink size={11} style={{ flexShrink: 0 }} />
+                        </a>
+                      </div>
+                      <Badge
+                        tone={
+                          inMaintenance
+                            ? "warning"
+                            : service.isActive
+                              ? serviceStatusTone(service.currentStatus)
+                              : "neutral"
+                        }
+                        dot
+                        pulse={!inMaintenance && service.isActive && service.currentStatus === "up"}
                       >
-                        <RefreshCw
-                          size={13}
-                          className={checkingId === service.id ? "btn-spin" : ""}
-                        />
-                      </button>
-                      <ChevronRight size={15} />
+                        {inMaintenance
+                          ? "maintenance"
+                          : service.isActive
+                            ? service.currentStatus
+                            : "paused"}
+                      </Badge>
                     </div>
-                  </div>
-                </Card>
-              ))}
+
+                    <div className="service-card-pills">
+                      <span className="meta-pill mono">{service.method}</span>
+                      <span className="meta-pill mono">{service.intervalMinutes}m</span>
+                      <span className="meta-pill mono">HTTP {service.expectedStatus}</span>
+                      <span className="meta-pill">
+                        {service.isPublic ? <Globe size={11} /> : <Lock size={11} />}
+                        {service.isPublic ? "Public" : "Private"}
+                      </span>
+                      {service.sslDaysRemaining != null && service.sslDaysRemaining <= 14 && (
+                        <span className="meta-pill" style={{ color: "var(--warning)" }}>
+                          <ShieldAlert size={11} /> SSL {service.sslDaysRemaining}d
+                        </span>
+                      )}
+                      {inMaintenance && (
+                        <span className="meta-pill" style={{ color: "var(--warning)" }}>
+                          <Wrench size={11} /> Maintenance
+                        </span>
+                      )}
+                      {!service.isActive && (
+                        <span className="meta-pill">
+                          <PauseCircle size={11} /> Paused
+                        </span>
+                      )}
+                    </div>
+
+                    <UptimeBars checks={service.recentChecks || []} slots={24} />
+
+                    <div className="service-card-foot">
+                      <span
+                        title={
+                          service.lastCheckedAt
+                            ? new Date(service.lastCheckedAt).toLocaleString()
+                            : undefined
+                        }
+                      >
+                        Checked {formatRelativeTime(service.lastCheckedAt)}
+                      </span>
+                      <div className="service-card-actions">
+                        <button
+                          type="button"
+                          className="icon-button"
+                          style={{ width: 28, height: 28, borderRadius: 7 }}
+                          title="Run check now"
+                          aria-label={`Run check for ${service.name}`}
+                          disabled={checkingId === service.id}
+                          onClick={(event) => handleQuickCheck(event, service)}
+                        >
+                          <RefreshCw
+                            size={13}
+                            className={checkingId === service.id ? "btn-spin" : ""}
+                          />
+                        </button>
+                        <ChevronRight size={15} />
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })}
             </div>
           )}
         </>

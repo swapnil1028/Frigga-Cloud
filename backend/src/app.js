@@ -9,6 +9,8 @@ import serviceRoutes from "./routes/serviceRoutes.js";
 import incidentRoutes from "./routes/incidentRoutes.js";
 import dashboardRoutes from "./routes/dashboardRoutes.js";
 import publicRoutes from "./routes/publicRoutes.js";
+import channelRoutes from "./routes/channelRoutes.js";
+import eventRoutes from "./routes/eventRoutes.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { notFound } from "./middleware/notFound.js";
 
@@ -17,7 +19,7 @@ export function createApp() {
 
   app.set("trust proxy", 1);
   app.disable("x-powered-by");
-  app.use(helmet());
+  app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
   app.use(
     cors({
       origin(origin, callback) {
@@ -66,6 +68,8 @@ export function createApp() {
           services: "/api/services",
           incidents: "/api/incidents",
           dashboard: "/api/dashboard",
+          channels: "/api/channels",
+          events: "/api/events",
         },
       },
     });
@@ -77,6 +81,8 @@ export function createApp() {
   app.use("/api/services", serviceRoutes);
   app.use("/api/incidents", incidentRoutes);
   app.use("/api/dashboard", dashboardRoutes);
+  app.use("/api/channels", channelRoutes);
+  app.use("/api/events", eventRoutes);
   app.use("/api/status", publicRoutes);
   app.get("/api/health", (_req, res) => {
     res.status(200).json({
