@@ -1,0 +1,99 @@
+{
+  "info": {
+    "name": "PulseWatch API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api" },
+    { "key": "token", "value": "" },
+    { "key": "serviceId", "value": "" },
+    { "key": "incidentId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register",
+          "event": [{
+            "listen": "test",
+            "script": {"exec": [
+              "pm.test('register returns 201', () => pm.response.to.have.status(201));",
+              "const body = pm.response.json();",
+              "pm.test('success envelope', () => pm.expect(body.success).to.eql(true));",
+              "pm.test('user and token', () => { pm.expect(body.data.user.id).to.be.a('string'); pm.expect(body.data.token).to.be.a('string'); });",
+              "pm.collectionVariables.set('token', body.data.token);"
+            ]}
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/register",
+            "body": {"mode": "raw", "raw": "{\"name\":\"Swapnil Koli\",\"email\":\"swapnil@example.com\",\"password\":\"Test@1234\"}"}
+          }
+        },
+        {
+          "name": "Login",
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('login returns 200', () => pm.response.to.have.status(200));",
+            "const body = pm.response.json();",
+            "pm.collectionVariables.set('token', body.data.token);"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {"mode": "raw", "raw": "{\"email\":\"swapnil@example.com\",\"password\":\"Test@1234\"}"}
+          }
+        },
+        {
+          "name": "Me",
+          "request": {"method": "GET", "header": [{"key": "Authorization", "value": "Bearer {{token}}"}], "url": "{{baseUrl}}/auth/me"},
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('me returns 200', () => pm.response.to.have.status(200));",
+            "pm.test('user id is string', () => pm.expect(pm.response.json().data.user.id).to.be.a('string'));"
+          ]}}]
+        }
+      ]
+    },
+    {
+      "name": "Services",
+      "item": [
+        {
+          "name": "Create service",
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('create returns 201', () => pm.response.to.have.status(201));",
+            "const body = pm.response.json();",
+            "pm.test('success envelope', () => pm.expect(body.success).to.eql(true));",
+            "pm.collectionVariables.set('serviceId', body.data.id);"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Authorization", "value": "Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}],
+            "url": "{{baseUrl}}/services",
+            "body": {"mode":"raw","raw":"{\"name\":\"Google\",\"url\":\"https://www.google.com\",\"intervalMinutes\":1}"}
+          }
+        },
+        {
+          "name": "Public status",
+          "event": [{"listen":"test","script":{"exec":[
+            "pm.test('status returns 200', () => pm.response.to.have.status(200));",
+            "const body = pm.response.json();",
+            "pm.expect(body.success).to.eql(true);",
+            "pm.expect(body.data).to.have.keys(['overallStatus','services','activeIncidents','generatedAt']);"
+          ]}}],
+          "request": {"method":"GET","url":"{{baseUrl}}/status"}
+        },
+        {
+          "name": "Health",
+          "event":[{"listen":"test","script":{"exec":[
+            "pm.test('health returns 200', () => pm.response.to.have.status(200));",
+            "const body = pm.response.json();",
+            "pm.expect(body.data.status).to.eql('ok');"
+          ]}}],
+          "request":{"method":"GET","url":"{{baseUrl}}/health"}
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+@baseUrl = http://localhost:5000/api
+@token =
+@serviceId =
+@incidentId =
+
+### Register
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{"name":"Swapnil Koli","email":"swapnil@example.com","password":"Test@1234"}
+
+### Duplicate register
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{"name":"Swapnil Koli","email":"swapnil@example.com","password":"Test@1234"}
+
+### Login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{"email":"swapnil@example.com","password":"Test@1234"}
+
+### Current user
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{token}}
+
+### Create service
+POST {{baseUrl}}/services
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"name":"Google","url":"https://www.google.com","intervalMinutes":1}
+
+### List services
+GET {{baseUrl}}/services
+Authorization: Bearer {{token}}
+
+### Get service
+GET {{baseUrl}}/services/{{serviceId}}
+Authorization: Bearer {{token}}
+
+### Pause service
+PUT {{baseUrl}}/services/{{serviceId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"isActive":false}
+
+### Delete service
+DELETE {{baseUrl}}/services/{{serviceId}}
+Authorization: Bearer {{token}}
+
+### Check history
+GET {{baseUrl}}/services/{{serviceId}}/checks?range=24h
+Authorization: Bearer {{token}}
+
+### Uptime
+GET {{baseUrl}}/services/{{serviceId}}/uptime?range=30d
+Authorization: Bearer {{token}}
+
+### Dashboard summary
+GET {{baseUrl}}/dashboard/summary
+Authorization: Bearer {{token}}
+
+### Incidents
+GET {{baseUrl}}/incidents?status=open
+Authorization: Bearer {{token}}
+
+### Incident details
+GET {{baseUrl}}/incidents/{{incidentId}}
+Authorization: Bearer {{token}}
+
+### Change incident status
+PATCH {{baseUrl}}/incidents/{{incidentId}}/status
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"status":"investigating"}
+
+### Assign incident
+PATCH {{baseUrl}}/incidents/{{incidentId}}/assign
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"assigneeId":null}
+
+### Add incident note
+POST {{baseUrl}}/incidents/{{incidentId}}/notes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"message":"Restarted the web server, monitoring."}
+
+### Public status
+GET {{baseUrl}}/status
+
+### Health
+GET {{baseUrl}}/health
